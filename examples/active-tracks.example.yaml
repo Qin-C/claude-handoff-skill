@@ -1,0 +1,25 @@
+# active-tracks.yaml — per-project parallel work-stream registry (optional).
+# Drop this at <your-repo>/.claude/active-tracks.yaml. Only needs the repo to be on git.
+# The handoff skill reads it (Step 2a) to identify which work-stream a session belongs to,
+# and the freshness check (Step 7) enforces that the current track's last_updated is bumped each handoff.
+# Single-stream projects don't need this file at all — the skill skips track logic when it's absent.
+
+tracks:
+  - id: main                      # short stable id you refer to the work-stream by
+    name: "Main app development"
+    status: active                # active | paused | done
+    branch: main                  # the branch this stream works on
+    worktree_path: "."            # path (or git worktree) where this stream lives
+    files_to_modify:              # globs this stream owns (helps avoid cross-stream collisions)
+      - "src/**"
+    forbidden_files:              # globs this stream must NOT touch (another stream owns them)
+      - "infra/**"
+    latest_handoff: "docs/handoffs/2026-01-01-main-kickoff.md"  # newest handoff for this stream
+    last_updated: 2026-01-01      # ← /handoff bumps this to today every close (freshness check enforces)
+    next_action: "first task description"
+
+# Short one-off tasks that don't deserve a long-term track entry:
+ad_hoc_sessions:
+  - id: fix-login-bug-2026-01-02
+    last_updated: 2026-01-02
+    next_action: "investigate 500 on /login"
