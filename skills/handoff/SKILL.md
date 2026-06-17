@@ -1,147 +1,171 @@
 ---
 name: handoff
-description: Close a long Claude Code session — produce a structured handoff doc + a paste-ready next-session prompt, with live-verify, memory hygiene, self-lint, and a state-rot guard. Works in any git project; project-specific steps are "use if present, skip if absent".
-when_to_use: When the user wants to wrap up / close a long session ("handoff", "close session", "交接一下", "收尾这个 session"). Any git project works.
+description: Close a long Claude Code session — produce a structured handoff doc + the next-session init prompt, with live-verify protocol, memory hygiene, and self-lint.
+when_to_use: 用户要结束/收尾一个长 session 时("handoff" / "close session" / "交接一下" / "收尾这个 session")。任何有 git 的项目都可用 — 项目特定步骤(active-tracks / docs/handoffs / 项目 CLAUDE.md 的 live-verify section)"有则用、无则跳"。
 ---
 
 # handoff — Long-session closure protocol
 
-You are about to close a long Claude Code session. The user is context-fatigued and trusts you to leave clean breadcrumbs for the next session. Walk these 7 steps **in order**. **Don't skip Step 0 or Step 7.**
+<!-- handoff-skill-rev: 2026-06-17 -->
+> 📌 **版本验证**: 上行 `handoff-skill-rev: <日期>` 是本 skill 的版本锚点。更新后想确认拿到最新版:`grep handoff-skill-rev ~/.claude/skills/handoff/SKILL.md`(Codex 等其他 harness 同理 grep 你装的 SKILL.md),对比日期 ≥ 你预期的更新日 = 拿到了。每次实质更新本 skill 顺手改这行日期。
 
-Project-specific hooks (a `CLAUDE.md` "Live Verify" section, an `active-tracks.yaml`, a `docs/handoffs/` convention, the bundled `scripts/`) are **used if present, skipped if absent** — so this works in a bare single-stream repo and scales up to a multi-stream one.
+> **Full protocol with rationale + 15 anti-patterns + 案例 background**: [`references/handoff-protocol.md`](./references/handoff-protocol.md). Read on demand for edge-case detail / Step 3 sub-check tuning / anti-pattern incident background. This skill lists executable procedure only.
+
+You are about to close a long Claude Code session. The user is context-fatigued and trusts you to leave clean breadcrumbs for the next CC. Walk through these 7 steps **in order**. **不准跳 Step 0 + Step 7**.
 
 ## Step 0: Live-verify (BLOCKING)
 
-Before reading any memory / handoff doc / CLAUDE.md, run and cite output:
+Before reading any memory / handoff doc / CLAUDE.md, run all 3:
 
-1. `git log origin/main --oneline | head -10` (or the repo's default branch)
-2. `git status --short`
-3. If `CLAUDE.md` has a "Live Verify" / project-status section listing commands (e.g. `docker ps`, a health curl), run them and cite output. No such section → skip.
+1. `git log origin/main --oneline | head -10` → cite output verbatim in § 6
+2. `git status --short` → cite output
+3. Project's "⚡ Live Verify" section in CLAUDE.md → run any listed commands (e.g. `ssh prod docker ps`, `curl /healthz`, 项目自定的状态查询), cite output
+   - No such section → project hasn't configured one, skip
 
-**Don't trust memory or task-list self-report until Step 0 gives ground truth.** Task lists drift — a step marked "done" may not be; verify with commands.
+**Do NOT trust memory self-report until Step 0 has ground-truth output.**
 
 ## Step 1: Extract verbatim user signals
 
-Scroll the conversation. Extract **verbatim** (no paraphrase, with rough timestamps) across 5 categories:
+Scroll conversation (use ToolSearch / grep on user message text if needed). Extract **verbatim** (no paraphrase, with approximate timestamps) for 5 categories:
 
-- **Reframe**: user changed direction ("actually…", "no, let's…", "其实", "我们改成…")
-- **Push-back**: user objected ("don't", "stop", "I don't like…", "不要", "别")
-- **Instinct**: "I think…", "by the way…", "我觉得", "顺便" — especially things you can't derive from git log
-- **Mid-session addition**: "we also need…", "one more thing", "再加一个"
-- **Communication preference**: "use Chinese", "no jargon/codenames", "tell me when done"
+- **Reframe**: 用户改方向 ("其实", "不对", "我们改成...")
+- **Push-back**: 用户反对 ("不要", "别", "停", "我不喜欢")
+- **Instinct**: "我觉得", "我认为", "其实 X", "顺便 X" — especially ones you can't derive from git log
+- **Mid-session 补充**: "我觉得漏了一个", "再加一个", "补充一下"
+- **Communication preference**: "你用中文", "别用代号", "你做完跟我说"
 
-**Do not paraphrase.** Copy original text — paraphrasing loses ~40% of the nuance (tone, urgency, scope qualifiers).
+**Do not paraphrase**. Copy original text. Paraphrasing loses ~40% nuance.
 
-## Step 2: Identify work-stream + draft the handoff doc
+## Step 2: Identify track + draft handoff doc
 
-### Step 2a: Track identification — ASK if no exact match
+### Step 2a: Track identification (MUST `AskUserQuestion` if no exact match)
 
-If the project runs parallel work-streams, it keeps an `.claude/active-tracks.yaml` (a small per-project file Claude maintains — one entry per long-running line of work, each with `id` / `branch` / `worktree_path` / `files_to_modify` / `forbidden_files` / `latest_handoff` / `last_updated` / `next_action`; plus an `ad_hoc_sessions[]` for short one-off tasks). **It only needs the repo to be on git — no external service.**
+1. Read `<project>/.claude/active-tracks.yaml` if exists. List:
+   - `tracks[].{id, branch, worktree_path}` (long-term 支线)
+   - `ad_hoc_sessions[].{id, worktrees}` (短期任务 schema)
+2. Cross-check: `git branch --show-current` + `pwd` (worktree path) vs each entry
+   - **Exact match** → use that `id`
+   - **No match / 多匹配** → **STOP. `AskUserQuestion`** with 4 options:
+     - (a) 新长期轨道 (加进 `tracks[]` + propose schema)
+     - (b) 已有 A/B 轨道子分支 (告诉我哪条)
+     - (c) 临时 ad-hoc 任务 — CC propose 加进 `ad_hoc_sessions[]` (NOT orphan)
+     - (d) 你 manually 指定 (说 id)
+3. **不准凭推断** (full anti-pattern detail in protocol doc § Step 2a)
 
-1. Read it (if present). List each `tracks[].{id, branch, worktree_path}` and `ad_hoc_sessions[].{id}`.
-2. Cross-check the current `git branch --show-current` + `pwd` against each entry:
-   - **Exact match** → use that `id`.
-   - **No match / multiple matches** → **STOP and `AskUserQuestion`**: is this (a) a new long-term track, (b) a sub-branch of an existing one, (c) a short ad-hoc task, or (d) you'll name it. Then propose the schema entry for the user to confirm.
-3. **Never infer the work-stream** from branch name, the most recent handoff doc, or "what changed on this branch" — you might be on a stale or someone else's branch where the diff is unrelated to your task. Track identity is the user's call, not your guess.
+### Step 2b: Verify branch ownership (防 stale-branch 误用二重 trap)
 
-Single-stream project (no `active-tracks.yaml`) → skip this; track is just "main" / the obvious task.
+- `git log origin/main..HEAD --oneline` (本 branch 独有 commit)
+- `gh pr list --head <current-branch> --state merged` (本 branch 是否已 squash-merged)
 
-### Step 2b: Verify branch ownership
+**If**:
+- 内容跟 task 不一致 → STOP + ASK "branch X 有这些 commit, 跟 task 不一致, 是不是该开新 branch?"
+- 已 squash merged → STOP + ASK "本 branch 已 merged, 确定继续 commit? 一般应该 `git checkout main && git checkout -b <new>`"
 
-- `git log origin/main..HEAD --oneline` — commits unique to this branch
-- `gh pr list --head <current-branch> --state merged` — is this branch already squash-merged?
+### Step 2c: Draft handoff doc
 
-If the unique commits don't match this turn's task, or the branch is already merged → STOP and ASK before committing more (you may be on a stale branch; usually you want `git checkout main && git checkout -b <new>`).
+Write to: `<project>/docs/handoffs/YYYY-MM-DD-<track-id>-<type>.md`
 
-### Step 2c: Draft the handoff doc
-
-Write to the project's handoff location (e.g. `docs/handoffs/YYYY-MM-DD-<topic>.md`), or pick a sensible path and tell the user.
-
-Required sections, **this exact order**:
-1. **🎯 What this session took over from / hands to** (1 paragraph + previous handoff path if any)
-2. **🔴 Verbatim user signals this turn** (Step 1 output, with timestamps)
-3. **📋 What shipped** (PRs + commit hashes — brief; git log has detail)
-4. **⚠ Still pending / deferred** (mark `blockedBy:` where relevant; **separate "intentionally deferred" from "real gap"**)
-5. **🚨 Warnings for the next session** (specific gotchas learned this turn)
+Required sections (this exact order):
+1. **🎯 What this CC took over from / handed to** (1 paragraph + previous handoff path)
+2. **🔴 Verbatim user signals from this turn** (Step 1 output, with timestamps)
+3. **📋 What shipped this turn** (PR list + commit hashes — brief, git log has detail)
+4. **⚠ What's still pending / deferred** (with `blockedBy:` if applicable)
+5. **🚨 Warnings for the next CC** (specific gotchas this turn)
 6. **📌 Live state at close** (Step 0 output verbatim, with timestamp)
 
-## Step 3: Memory / context hygiene (propose, don't auto-execute)
+## Step 3: Memory hygiene + index (propose, do NOT auto-execute)
 
-Scan and aggregate a **numbered proposal table** for the user to confirm per item — these have side effects (edit/move/delete files), so **never auto-execute**:
+Run all 6 sub-checks. Aggregate as numbered proposal table for user confirm per item.
 
-| # | Check | How |
-|---|-------|-----|
-| 3a | Memory/notes drift | grep your memory/notes for stale "nobody uses / deprecated / not implemented" claims → cross-validate against Step 0 ground truth |
-| 3b | Context-file health + **state-pin** | (1) **canonical state lives in `active-tracks.yaml`** — update the current track's `last_updated` + `next_action` (this is mandatory, not a proposal); (2) `CLAUDE.md`/`AGENTS.md` not bloated, no dead links; **fast-changing state must NOT be inlined in CLAUDE.md** — keep it a pointer (see state-rot note below) |
-| 3c | Stale handoffs | read recent handoffs; deferred items now done → propose archive |
-| 3d | Junk accumulation | short-half-life `next-step-*.md` / duplicated claims across files → propose consolidate |
-| 3e | (personal, cross-project only) twin sync | if you keep a `~/.claude/` copy of this skill across projects, check it hasn't drifted — single-project users skip |
-| 3f | Output table | aggregate the above → wait for user confirm per item |
+| Sub | What | Tool |
+|-----|------|------|
+| 3a | Memory drift scan | `grep -rEn "(完全无人\|已弃用\|已停用\|wind down\|无流量\|stub\|未实现)" memory/` → cross-validate Step 0 |
+| 3b | **Context-file health** (合并旧 3b+extra+extra-2) | **(1) State-pin: canonical state 更新 = 改 `.claude/active-tracks.yaml` (现 state SoT), 必更新本 track `last_updated`+`next_action` (强制, 非 propose); CLAUDE.md 应是指针, grep 到内联易腐 state>5行 → propose 砍指针**. (2) line counts (MEMORY>200; CLAUDE+AGENTS>300, 若项目有总行数上限约定) + dead-link + Tier A pointer 存在. (3) cross-layer sync (仅个人跨项目用 /handoff 才需): 跑 `bash scripts/handoff-sync-check.sh` (没有则跳过), drift → 按提示 `cp` (SoT=project). (4) stale branch: `git ls-remote origin 'refs/heads/claude/*'\|wc -l`>50 cleanup + 本 turn merged PR 删 branch |
+| 3c | Handoff deferred 过期 | Read 最近 3-5 handoffs, scan deferred items, propose archive done |
+| 3d | CC 自塞垃圾 | Pattern: `next-step-*.md`, `phase[0-9][a-z]-state.md`, low-density meta docs → propose archive |
+| 3e | External KB read-only verify | Project CLAUDE.md mentions KB (外部 KB (Notion / Confluence / wiki 等)) → 跑 read query 不需 user confirm |
+| 3f | Output proposal table | Aggregate 3a-3e write-actions → wait user confirm per item |
 
-⚠ **State-rot is the #1 silent failure.** If you inline rapidly-changing state (HEAD hash, latest-turn, feature list) into auto-loaded `CLAUDE.md`, it silently freezes — nobody updates it and the next session is misled. Keep `CLAUDE.md` a **pointer**; let `active-tracks.yaml` + the latest handoff carry the volatile state. The Step 7 freshness check below enforces this mechanically.
+⚠ Side effects: 3a-3d / 3f propose write actions MUST user confirm. 3e read-only OK 直接跑.
+⚠ **3b state-pin 是 state-rot 根治核心**: 旧协议把 state 更新指向 CLAUDE.md 又说"不强制改" → CLAUDE.md frozen 上百个 commit 没人改. 现在 active-tracks.yaml 才是 state SoT, 每次必更新。
 
-## Step 4: Draft the next-session init prompt
+Step 3 sub-check 详细 (each step 完整 procedure + rationale) 见 protocol doc § Step 3.
 
-Produce a paste-ready prompt for the next session containing:
-- Which work-stream / task + type (continuation / debug / new)
-- Path to the handoff doc you just wrote
-- Top 3 warnings (from doc § 5)
-- **An "internalize & restate" instruction** (see below)
+## Step 4: Draft new-session init prompt
 
-⚠ **The generated prompt MUST include an "internalize & restate" clause**: require the next session, *before acting*, to restate in 3-5 sentences — the goal/north-star of this work-stream, current stage, **what's intentionally deferred vs a real gap**, and this turn's task. Written into its first reply, no approval needed (so the user can catch a misread instantly). This is the single highest-leverage anti-drift step: reading ≠ internalizing.
+Use template (project-first, fallback user-level):
+1. `<project>/.claude/templates/new-session-prompt.md` (preferred — team-shared)
+2. `~/.claude/templates/new-session-prompt.md` (fallback — user-level generic)
 
-## Step 5: Self-lint the handoff doc
+Fill 4 variables:
+- `{{track}}`: track id (from Step 2a — `tracks[]` OR `ad_hoc_sessions[]`)
+- `{{type}}`: business-continuation / debug / system-upgrade / handoff-take-over / new-independent
+- `{{handoff_doc_path}}`: Step 2c output path
+- `{{warnings_top3}}`: top 3 from handoff doc § 5
 
-Grep your own doc and fix:
-- ✅ / "shipped" / "done" / "完成" → MUST carry a file:line citation OR commit hash; else downgrade to 🟡 designed/pending
-- "verified" / "tested" → MUST cite a command + timestamp; else "claimed, not independently verified"
-- All 6 required section headers present (🎯/🔴/📋/⚠/🚨/📌)? Missing any → add it
-- **Scope honesty**: don't report a partial completion (one piece / one stage) as a whole-thing "closed loop / fully done" — completion claims must be followed by "current stage + what's intentionally not done"
-- **PR-environment check**: if Step 7 couldn't open a PR (no `gh` / sandboxed env), the output MUST say so explicitly — don't report "0 warnings" while silently skipping the PR
+⚠ **生成的接班 prompt 必含「内化复述」段** (模板 §5; **两个模板文件都找不到时也必须自带这段**, 别省): 要求接班 CC 动手前用 3-5 句复述"北极星一句 + 当前档位 + 有意延后 vs 真缺口 + 本 turn 任务", 写在第一条回复里给用户扫 (不等确认不阻塞)。防接班丢失整条线设计意图的事故 (接班执行顺利但整条线设计意图没 load, 被用户追问才现挖)。长线必做, ad-hoc 缩成 1-2 句。
 
-## Step 6: Output — strict format
+⚠ Template body 含 ```bash``` code block — Step 6 output 必须 **4 反引号** ```` fence (内 3 反引号 bash 不破碎).
 
-Make paste-zone vs review-zone vs decision-zone visually distinct. Exact order, each preceded by `---` + an emoji header. **Critical**: wrap the next-session prompt (section 2) in a **4-backtick** fence so any inner 3-backtick code blocks don't break the layout.
+## Step 5: Self-lint handoff doc
 
-1. 📄 **Handoff doc path** (markdown link)
-2. 📋 **Next-session prompt — paste-ready** (4-backtick fenced)
-3. 📊 **Self-lint result** (✅ 0 warnings, or ⚠ list)
-4. 🛠 **Hygiene proposal** (Step 3 table — user confirms per item)
-5. ❓ **Uncertainty** (anything unsure — list, or "none")
+Grep own doc for:
+- ✅ / "shipped" / "完成" / "ship" / "ready" → MUST have file:line citation OR commit hash; else change to 🟡 designed / pending
+- "已 verified" / "已 test" → MUST cite command + timestamp; else "声称 verified, 未独立验证"
+- "我们之前讨论的 X" → replace with verbatim user quote + timestamp
+- **Doc-template lint**: handoff doc 必须含全 6 个 required section header (🎯/🔴/📋/⚠/🚨/📌)。grep 自己的 doc 缺任一 → 补齐再 output
+- **报喜 scope lint**: doc/输出里出现"闭环 (完成)/全线完成/整条线 (跑通)"类断言 → 必须紧跟「当前档位 + 有意没做的」清单; 局部完成 (一个 Plan/一段管道) **禁止**写成整线闭环 (提示性检查, 描述目标的"闭环"不算)
+- **接班 prompt lint**: Step 4 生成的 prompt 缺「内化复述」段 → 补
+- **push-only lint**: Step 7 没开成 PR (无 gh / Codex 环境) → 输出**必须**含 "⚠ 无法开 PR + 分支名 + 请人工开 PR merge, 否则下个 session 看不到 handoff"; 静默降级时**不许报 0 warnings**
 
-## Step 7: Commit + push the handoff (BLOCKING — fresh-worktree defense)
+## Step 6: Output strict format
 
-> 🔒 **Pre-gate (run before committing; paste output as evidence):**
-> **State-rot guard** — if the repo has `scripts/handoff-freshness-check.sh`, run `bash scripts/handoff-freshness-check.sh <current-track-id>`. FAIL = you forgot to bump the track's `last_updated` in Step 3b → go back and fix, then commit. No script / single-stream repo → skip (not a blocker). This is the mechanical enforcement of "don't let state rot" — it just reads git + the YAML, no external dependency.
+User 一眼区分 paste 区 vs review 区 vs 决策区. **Exact** order with `---` + emoji header between sections. **Critical**: Section 2 (new-session prompt) MUST be **4-backtick** fence wrapped.
 
-After the user confirms Step 3 items and you've made edits, the handoff doc and any confirmed hygiene edits **must be committed and pushed** — otherwise a fresh-worktree next session (the common case) won't see them and the work is lost.
+Order (each preceded by `---`):
+1. 📄 **Handoff doc 路径** (markdown link)
+2. 📋 **新 session 接班 prompt — paste-ready** (4-backtick fence; 内层 3-backtick bash 不破碎)
+3. 📊 **Self-lint result** (Step 5: ✅ 0 warnings OR ⚠ N warnings list)
+4. 🛠 **Hygiene proposal** (Step 3f table — user confirm per item)
+5. ❓ **Uncertainty** (any unsure points — list or "none")
 
-| Location | Action |
-|----------|--------|
-| **Git-tracked** (handoff doc, CLAUDE.md, `active-tracks.yaml`, status files) | commit + push a branch + open a PR (or merge per the project's flow); report the PR # to the user |
-| **User-level** (`~/.claude/...` personal files) | edit directly, no PR (per-machine, not in repo) |
+Full format example with paste-ready template in protocol doc § Step 6.
 
-**Edge cases:**
-- 0 confirmed items → skip, say "no hygiene changes to commit"
-- Unrelated uncommitted work in the session → commit the handoff **separately**, don't mix
-- Multi-worktree env where `gh pr merge` hits a worktree conflict → merge via the API instead (`gh api -X PUT repos/<owner>/<repo>/pulls/<N>/merge -f merge_method=squash`)
-- **Environment can't open a PR** (sandboxed, no `gh`, no write token) → commit + push anyway, then **explicitly output**: "⚠ Can't open a PR here — handoff is pushed to branch `<X>` but **not on main, the next session won't see it**; please open a PR from that branch and merge it." List it under § Uncertainty. **Unable is fine; silent is not.**
+## Step 7: Commit + push hygiene changes (BLOCKING — fresh-worktree defense)
 
-⚠ **Never leave the handoff edits uncommitted** — a fresh next session can't see uncommitted work, so it's effectively lost.
+> 🔒 **前置闸门: commit 前必跑, 贴 output 给用户留证据 (像 status-claim-linter 那样)**
+> 1. **state-rot 防御 (每次必跑)** — `bash scripts/handoff-freshness-check.sh <本 session track-id>` (repo 没有则 `bash ~/.claude/scripts/handoff-freshness-check.sh <track-id>`)。FAIL = Step 3b 漏刷本 track `last_updated` → 回 Step 3b 补再 commit (防 CLAUDE.md state frozen 上百个 commit 没人改 同类事故)。脚本都找不到 (纯 user-level fallback 项目) → 跳过, 不 block。
+> 2. **cross-layer sync 防御 (仅你个人跨项目用 /handoff 才相关; 只用项目级 .claude/ 的团队成员跳过)** — **触发条件**: 本 turn 改过 `.claude/skills/handoff/SKILL.md` / `.claude/skills/handoff/references/handoff-protocol.md` / `scripts/handoff-*.sh` 这类 handoff 体系文件。满足才跑 `bash scripts/handoff-sync-check.sh`。脚本自动检测: user-level twin 一个都没有 (= 你没装个人 fallback) → 干净跳过不报噪音; 有 twin 但 drift → 提示 `cp`。**普通 feature handoff 不碰体系文件 → 此闸门不触发**。
 
----
+After Step 3 user confirms + CC executes file edits, classify each change by location AND act:
 
-## Why these guardrails exist (battle-tested anti-patterns)
+| Location | What | Action |
+|---|---|---|
+| **Git-tracked** (项目 `docs/handoffs/*.md` / `CLAUDE.md` / `AGENTS.md` / `.claude/active-tracks.yaml` / project-level `memory/*`) | repo SoT | Bundle 成 1 commit (`chore(hygiene): /handoff close — <短描述>`) + push 新 branch `claude/handoff-hygiene-<short-id>` + 开 PR + 报 # 给用户; **eligible for fast-path merge** (绿 + 0 human negative review) |
+| **User-level memory** (`~/.claude/projects/<proj>/memory/*`) | per-user, NOT in repo | 直接 edit, 不 commit (per-machine local) |
+| **User-level config** (`~/.claude/commands/*` / `~/.claude/templates/*` / `~/.claude/scripts/*`) | per-user dotfile | 直接 edit (用户自己 git 维护那 dir) |
 
-Each step traces to a real failure. The high-value ones:
+**Edge cases**:
+- 0 confirmed items → skip Step 7 (报 "no hygiene changes to commit")
+- 全在 user-level → no PR (报 "memory updates done, no PR — per-machine")
+- 本 session 有 unrelated uncommitted work → 必 separate commit (hygiene 单独, 不 mix)
+- Multi-worktree env → `gh pr merge` 撞冲突时用 API workaround (见下方 anti-pattern 清单 "multi-worktree gh pr merge" 那条)
+- **环境开不了 PR** (Codex 沙箱无 gh CLI / 无 GitHub 写权限) → commit + push 照做, 然后**必须显式输出**: "⚠ 本环境无法开 PR — handoff 已推到分支 `<branch>` 但**未进 main, 下个 session 看不到它**; 请在 GitHub / Codex UI 从该分支开 PR 并 merge", 并列进 Step 6 § Uncertainty。**做不了可以, 静默不行** (真实案例: 某 push-only 环境的成员 push 后 self-lint 报 0 warnings, 用户对比才发现没 PR — 交接差点断链)
 
-1. **Skipping live-verify** because "I remember the state" → memory/task-lists drift; verify with commands first (Step 0).
-2. **Inferring the work-stream from the branch/recent-handoff** → you can be on a stale branch; ASK instead (Step 2a). (A real incident: a session copied the track name from the latest handoff doc, shipped a wrong handoff + duplicate PR.)
-3. **Committing on a stale/already-merged branch** → verify ownership (Step 2b).
-4. **Merging without `--delete-branch`** → stale branches pile up and a later session checks out the wrong one. Always delete the branch on merge.
-5. **Trusting the SessionStart resume-hook summary** as ground truth → it can be a *history* snapshot, not the current session; cross-check with `pwd` + `git branch --show-current` + `git rev-parse HEAD`.
-6. **State-rot**: inlining volatile state in auto-loaded CLAUDE.md then never updating it (the classic: it silently froze for ~145 commits before anyone noticed). Keep CLAUDE.md a pointer; let `active-tracks.yaml` carry state; the freshness check enforces it (Step 3b + Step 7).
-7. **Leaving hygiene edits uncommitted** → fresh-worktree next session can't see them (Step 7).
-8. **Reading ≠ internalizing**: a next session that skims the design as "background" and tunnels on the next action loses the whole-stream intent. Force a restate (Step 4).
-9. **Scope-inflated reporting**: reporting a partial win as a finished whole misleads the user (Step 5).
-10. **Silent degradation when the environment can't do a step** (e.g. a sandbox can't open PRs, a syncer can't reach GitHub): do what you can, but **say what you couldn't** — never report success while silently skipping. Unable is fine; silent is not.
+⚠ **不准 edit 后 leave uncommitted** — fresh-worktree next session 看不见 → 改动等于丢 (见下方 anti-pattern 清单 "leave uncommitted" 那条).
+
+## Anti-patterns (top 7; **full 15-pattern catalog + rationale + 案例 in protocol doc**)
+
+- ❌ Don't skip Step 0 because "I remember the state" (live-verify 那条)
+- ❌ Don't infer track from branch name / recent handoff / branch commits (stale-branch 误用 trap)
+- ❌ Don't commit on stale branch you didn't own (Step 2b verify; mismatch → `git checkout main && git checkout -b <new>`)
+- ❌ Don't merge PR without `--delete-branch`。**多 worktree env 撞 `gh pr merge` worktree 冲突时**, 绕 API (见下方 "multi-worktree gh pr merge" 那条):
+  ```bash
+  gh api -X PUT repos/<owner>/<repo>/pulls/<N>/merge -f merge_method=squash
+  gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>
+  ```
+- ❌ Don't trust SessionStart resume hook summary (`pwd` + `git branch --show-current` + `git rev-parse HEAD` 三命令交叉 verify)
+- ❌ Don't leave Step 3 hygiene edits uncommitted; don't `git show <ref>:<path> > file` to sync user-level on Windows — 用 `cp`
+- ❌ **接班别只扫"任务背景"就开工 — 复述不出设计意图 = 没读懂; 报喜别把局部完成说成整线闭环** (接班丢失整条线设计意图的事故)
+
+Full 15-pattern catalog with rationale + 历史 incident background: [`references/handoff-protocol.md`](./references/handoff-protocol.md) § Anti-patterns.
