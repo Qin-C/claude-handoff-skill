@@ -196,9 +196,10 @@ After user confirms, CC then Edit/Write/Move files.
 
 ## Step 4: New-session init prompt template
 
-Use the template (**project-first lookup**, falls back to user-level):
+Use the template (**按顺序 fallback, 命中即停**):
 1. `<project>/.claude/templates/new-session-prompt.md` (preferred — team-shared via git)
-2. fallback: `~/.claude/templates/new-session-prompt.md` (user-level generic, 自己机器跨项目用)
+2. `~/.claude/templates/new-session-prompt.md` (user-level generic, 自己机器跨项目用)
+3. skill 自带 `templates/new-session-prompt.md` (本 skill 目录, 随 skill 分发永远存在 — 纯 Codex / 新装 / 无 `~/.claude` 环境兜底, 保证"找不到模板"不会发生)
 
 Fill these variables:
 - `{{track}}`: which active track (from active-tracks.yaml `tracks[]` OR `ad_hoc_sessions[]`, or your judgment)
@@ -219,7 +220,7 @@ Fill these variables:
 2. **有意延后 vs 真缺口** (设计上故意没做的 ≠ 真 pending — 分不清就是没读懂)
 3. 本 turn 任务 + 它在整条线的位置
 
-**Conditional**: 长线 track (有 dossier / 设计 spec) 必做完整复述; 纯执行 ad-hoc 小任务缩成 1-2 句 (目标 + 不在 scope 的)。**两个模板文件都找不到时 (plugin/codex 用户没有项目模板), 生成的 prompt 也必须自带这段** — 这段的本体要求在本 skill, 不依赖模板文件存在。
+**Conditional**: 长线 track (有 dossier / 设计 spec) 必做完整复述; 纯执行 ad-hoc 小任务缩成 1-2 句 (目标 + 不在 scope 的)。**上面 3 个模板文件万一都找不到时, 生成的 prompt 也必须自带这段** — 这段的本体要求在本 skill, 不依赖模板文件存在。
 
 ---
 

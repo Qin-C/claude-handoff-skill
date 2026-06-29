@@ -9,6 +9,8 @@ It's a portable, project-agnostic distillation of a closure protocol refined ove
 | File | What it is | Required? |
 |------|------------|-----------|
 | `SKILL.md` | The skill itself — the 7-step protocol | **Yes** |
+| `references/handoff-protocol.md` | Full rationale + 15-pattern anti-pattern catalog (the Step links point here) | Bundled with the skill |
+| `templates/new-session-prompt.md` | Built-in default for the next-session prompt — the skill's last-resort fallback so "no template found" can't happen | Bundled with the skill |
 | `command-handoff.md` | Thin wrapper so `/handoff` works as a slash command | Optional (skill triggers on "handoff" without it) |
 | `handoff-freshness-check.sh` | State-rot guard for Step 7 (only used by multi-stream projects with an `active-tracks.yaml`) | Optional |
 | `active-tracks.example.yaml` | Example of the optional per-project work-stream registry | Optional (multi-stream projects only) |
@@ -24,9 +26,9 @@ Claude Code auto-discovers skills under your user-level `~/.claude/`. Copy what 
 git clone https://github.com/Qin-C/claude-handoff-skill.git
 cd claude-handoff-skill
 
-# minimum — the skill (works across all your projects)
+# minimum — the skill + its bundled references/ and templates/ (works across all your projects)
 mkdir -p ~/.claude/skills/handoff
-cp skills/handoff/SKILL.md ~/.claude/skills/handoff/SKILL.md
+cp -r skills/handoff/. ~/.claude/skills/handoff/
 
 # optional — enable the /handoff slash command
 mkdir -p ~/.claude/commands

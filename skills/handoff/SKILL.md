@@ -6,7 +6,7 @@ when_to_use: 用户要结束/收尾一个长 session 时("handoff" / "close sess
 
 # handoff — Long-session closure protocol
 
-<!-- handoff-skill-rev: 2026-06-17 -->
+<!-- handoff-skill-rev: 2026-06-29 -->
 > 📌 **版本验证**: 上行 `handoff-skill-rev: <日期>` 是本 skill 的版本锚点。更新后想确认拿到最新版:`grep handoff-skill-rev ~/.claude/skills/handoff/SKILL.md`(Codex 等其他 harness 同理 grep 你装的 SKILL.md),对比日期 ≥ 你预期的更新日 = 拿到了。每次实质更新本 skill 顺手改这行日期。
 
 > **Full protocol with rationale + 15 anti-patterns + 案例 background**: [`references/handoff-protocol.md`](./references/handoff-protocol.md). Read on demand for edge-case detail / Step 3 sub-check tuning / anti-pattern incident background. This skill lists executable procedure only.
@@ -93,9 +93,10 @@ Step 3 sub-check 详细 (each step 完整 procedure + rationale) 见 protocol do
 
 ## Step 4: Draft new-session init prompt
 
-Use template (project-first, fallback user-level):
+Use template (按顺序 fallback, 命中即停):
 1. `<project>/.claude/templates/new-session-prompt.md` (preferred — team-shared)
-2. `~/.claude/templates/new-session-prompt.md` (fallback — user-level generic)
+2. `~/.claude/templates/new-session-prompt.md` (user-level generic)
+3. skill 自带 `templates/new-session-prompt.md` (本 skill 目录内, 随 skill 分发永远存在 — 纯 Codex / 新装 / 无 `~/.claude` 环境的兜底; **保证"找不到模板"不会发生**)
 
 Fill 4 variables:
 - `{{track}}`: track id (from Step 2a — `tracks[]` OR `ad_hoc_sessions[]`)
@@ -103,7 +104,7 @@ Fill 4 variables:
 - `{{handoff_doc_path}}`: Step 2c output path
 - `{{warnings_top3}}`: top 3 from handoff doc § 5
 
-⚠ **生成的接班 prompt 必含「内化复述」段** (模板 §5; **两个模板文件都找不到时也必须自带这段**, 别省): 要求接班 CC 动手前用 3-5 句复述"北极星一句 + 当前档位 + 有意延后 vs 真缺口 + 本 turn 任务", 写在第一条回复里给用户扫 (不等确认不阻塞)。防接班丢失整条线设计意图的事故 (接班执行顺利但整条线设计意图没 load, 被用户追问才现挖)。长线必做, ad-hoc 缩成 1-2 句。
+⚠ **生成的接班 prompt 必含「内化复述」段** (模板 §5; **上面 3 个模板文件万一都找不到时也必须自带这段**, 别省): 要求接班 CC 动手前用 3-5 句复述"北极星一句 + 当前档位 + 有意延后 vs 真缺口 + 本 turn 任务", 写在第一条回复里给用户扫 (不等确认不阻塞)。防接班丢失整条线设计意图的事故 (接班执行顺利但整条线设计意图没 load, 被用户追问才现挖)。长线必做, ad-hoc 缩成 1-2 句。
 
 ⚠ Template body 含 ```bash``` code block — Step 6 output 必须 **4 反引号** ```` fence (内 3 反引号 bash 不破碎).
 
