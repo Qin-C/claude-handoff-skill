@@ -117,7 +117,7 @@ Write to: `<project>/docs/handoffs/YYYY-MM-DD-<track-id>-<type>.md`
 - Tier A pointers still reflect current active tracks?
 - Dead links (referenced file doesn't exist) → propose delete reference OR restore file
 - **State-pin discipline (state-rot 根治核心, 取代旧 "仅 flag warning" bug)**: grep CLAUDE.md / AGENTS.md for inline state headers (`🟢 Current State` / `🟢 当前状态` / `LIVE 业务功能` / date-stamped `## <年份>-`):
-  - ⚠ **canonical state 更新 = 更新 `.claude/active-tracks.yaml`** (它是现在的 state SoT, /handoff 可靠维护它). **MUST 更新本 session track 的 `last_updated` + `next_action`** 反映本 turn — 这是强制动作, 不是可选 propose. (旧协议把 state 更新指向 CLAUDE.md 大段, 然后又说"不强制改", 结果 CLAUDE.md frozen 上百个 commit 没人改 — 已废弃该写法.)
+  - ⚠ **canonical state 更新 = 更新 `.claude/active-tracks.yaml` 本 track 的 `last_updated`=今天** (强制动作, 非可选 propose; freshness 闸门验它). active-tracks 只承载**约束层** (worktree/forbidden/shared_invariants); **进度与"下一步"不再堆进 active-tracks 叙事** — "下一步"进 handoff doc (Step 2c pending); 项目若有 issue/看板则任务进度进那里. (旧协议把 state 更新指向 CLAUDE.md 大段又"不强制改" → frozen 上百 commit; 后改指 active-tracks 又堆进度叙事 → 文件膨胀 + 僵尸条目 — 均已废弃.)
   - CLAUDE.md 应保持**指针** (指 active-tracks + 最新 handoff). 若 grep 到内联易腐 state (HEAD hash / ADR 号 / 最新 turn / feature 清单) > 5 行 → **propose 砍成指针** (别让 state 重新堆积; Anthropic 最佳实践: 高频变的别放 auto-loaded CLAUDE.md).
 
 ### Step 3b-extra: Cross-team file sync + AI-CONTEXT.md health
@@ -307,7 +307,7 @@ bash scripts/handoff-freshness-check.sh <本 session track-id> \
   || bash ~/.claude/scripts/handoff-freshness-check.sh <本 session track-id>
 ```
 - exit 0 (PASS) → 本 track `last_updated` 已是今天, 继续 commit
-- exit 1 (FAIL) → Step 3b 漏刷了, **回 Step 3b 补** (改 active-tracks 本 track `last_updated`=今天 + `next_action`), 再重跑闸门, 别带病 commit
+- exit 1 (FAIL) → Step 3b 漏刷了, **回 Step 3b 补** (改 active-tracks 本 track `last_updated`=今天), 再重跑闸门, 别带病 commit
 - 把 output 贴给用户 (像 status-claim-linter 留 pass/fail 证据)
 
 **脚本逻辑**: 强检查指定 track `last_updated` == `date +%Y-%m-%d`; track 不存在 → FAIL (id 写错/新 track 忘加); 无 track-id → 弱检查 (任一 track 今天更新过); 无 active-tracks.yaml → PASS (单支线项目 N/A)。

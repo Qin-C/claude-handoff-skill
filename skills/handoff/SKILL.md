@@ -6,7 +6,7 @@ when_to_use: 用户要结束/收尾一个长 session 时("handoff" / "close sess
 
 # handoff — Long-session closure protocol
 
-<!-- handoff-skill-rev: 2026-06-29 -->
+<!-- handoff-skill-rev: 2026-07-10 -->
 > 📌 **版本验证**: 上行 `handoff-skill-rev: <日期>` 是本 skill 的版本锚点。更新后想确认拿到最新版:`grep handoff-skill-rev ~/.claude/skills/handoff/SKILL.md`(Codex 等其他 harness 同理 grep 你装的 SKILL.md),对比日期 ≥ 你预期的更新日 = 拿到了。每次实质更新本 skill 顺手改这行日期。
 
 > **Full protocol with rationale + 15 anti-patterns + 案例 background**: [`references/handoff-protocol.md`](./references/handoff-protocol.md). Read on demand for edge-case detail / Step 3 sub-check tuning / anti-pattern incident background. This skill lists executable procedure only.
@@ -46,7 +46,7 @@ Scroll conversation (use ToolSearch / grep on user message text if needed). Extr
 2. Cross-check: `git branch --show-current` + `pwd` (worktree path) vs each entry
    - **Exact match** → use that `id`
    - **No match / 多匹配** → **STOP. `AskUserQuestion`** with 4 options:
-     - (a) 新长期轨道 (加进 `tracks[]` + propose schema)
+     - (a) 新长期轨道 (加进 `tracks[]`, 用瘦身 schema: `id/name/status/worktree_path/branch/files_to_modify/forbidden_files/shared_invariants/started/last_updated` — 只约束层, 无进度叙事字段)
      - (b) 已有 A/B 轨道子分支 (告诉我哪条)
      - (c) 临时 ad-hoc 任务 — CC propose 加进 `ad_hoc_sessions[]` (NOT orphan)
      - (d) 你 manually 指定 (说 id)
@@ -80,14 +80,14 @@ Run all 6 sub-checks. Aggregate as numbered proposal table for user confirm per 
 | Sub | What | Tool |
 |-----|------|------|
 | 3a | Memory drift scan | `grep -rEn "(完全无人\|已弃用\|已停用\|wind down\|无流量\|stub\|未实现)" memory/` → cross-validate Step 0 |
-| 3b | **Context-file health** (合并旧 3b+extra+extra-2) | **(1) State-pin: canonical state 更新 = 改 `.claude/active-tracks.yaml` (现 state SoT), 必更新本 track `last_updated`+`next_action` (强制, 非 propose); CLAUDE.md 应是指针, grep 到内联易腐 state>5行 → propose 砍指针**. (2) line counts (MEMORY>200; CLAUDE+AGENTS>300, 若项目有总行数上限约定) + dead-link + Tier A pointer 存在. (3) cross-layer sync (仅个人跨项目用 /handoff 才需): 跑 `bash scripts/handoff-sync-check.sh` (没有则跳过), drift → 按提示 `cp` (SoT=project). (4) stale branch: `git ls-remote origin 'refs/heads/claude/*'\|wc -l`>50 cleanup + 本 turn merged PR 删 branch |
+| 3b | **Context-file health** (合并旧 3b+extra+extra-2) | **(1) State-pin: 更新 `.claude/active-tracks.yaml` 本 track 的 `last_updated`=今天 (强制, 非 propose; freshness 闸门验它)。⚠ active-tracks 只承载**约束层** (worktree/forbidden/shared_invariants 等); **进度与"下一步"不再堆进 active-tracks 叙事** — "下一步"进 handoff doc (Step 2c pending); 项目若用 issue/看板追踪任务, 进度进那里。CLAUDE.md 应是指针, grep 到内联易腐 state>5行 → propose 砍指针**. (2) line counts (MEMORY>200; CLAUDE+AGENTS>300, 若项目有总行数上限约定) + dead-link + Tier A pointer 存在. (3) cross-layer sync (仅个人跨项目用 /handoff 才需): 跑 `bash scripts/handoff-sync-check.sh` (没有则跳过), drift → 按提示 `cp` (SoT=project). (4) stale branch: `git ls-remote origin 'refs/heads/claude/*'\|wc -l`>50 cleanup + 本 turn merged PR 删 branch |
 | 3c | Handoff deferred 过期 | Read 最近 3-5 handoffs, scan deferred items, propose archive done |
 | 3d | CC 自塞垃圾 | Pattern: `next-step-*.md`, `phase[0-9][a-z]-state.md`, low-density meta docs → propose archive |
 | 3e | External KB read-only verify | Project CLAUDE.md mentions KB (外部 KB (Notion / Confluence / wiki 等)) → 跑 read query 不需 user confirm |
 | 3f | Output proposal table | Aggregate 3a-3e write-actions → wait user confirm per item |
 
 ⚠ Side effects: 3a-3d / 3f propose write actions MUST user confirm. 3e read-only OK 直接跑.
-⚠ **3b state-pin 是 state-rot 根治核心**: 旧协议把 state 更新指向 CLAUDE.md 又说"不强制改" → CLAUDE.md frozen 上百个 commit 没人改. 现在 active-tracks.yaml 才是 state SoT, 每次必更新。
+⚠ **3b state-pin (state-rot 根治)**: 旧协议把 state 更新指向 CLAUDE.md 又"不强制改" → frozen 上百 commit; 后改指 active-tracks 又让每轨堆进度叙事 → 文件膨胀 + 僵尸条目。现模型: active-tracks 只留**约束层 + `last_updated`** (freshness 闸门验); **进度/下一步移出** — 进 handoff doc (或项目自己的 issue/看板)。约定维护的 state 必腐, 尽量让状态落在原生可查的地方。
 
 Step 3 sub-check 详细 (each step 完整 procedure + rationale) 见 protocol doc § Step 3.
 
