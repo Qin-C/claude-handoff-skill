@@ -1,5 +1,23 @@
 # /handoff — Claude Code session-closure skill
 
+> **⚠️ 本仓已归档 — 内容已迁移到 [Quriov/Quriov-Skills](https://github.com/Quriov/Quriov-Skills)**
+>
+> This repo is archived. The skill now lives in **[Quriov/Quriov-Skills](https://github.com/Quriov/Quriov-Skills)**.
+
+本 skill 现与其它团队 skill 合并为**单一来源**统一维护,本仓不再更新(本仓最后停在 rev `2026-07-10`,新家已到 `2026-07-23`,含任务板探测门禁的重要修复)。
+
+**新的安装方式** — 跨 Claude Code / Codex / Cursor 等,不依赖任何插件:
+
+```bash
+npx skills add Quriov/Quriov-Skills -g -a '*' -s handoff
+```
+
+更新用 `npx skills update -g`。
+
+> 迁移原因:同一个 skill 散在多个独立仓 → 改进传不到使用者。合并成单一来源后,`npx skills update` 自动传播。
+
+---
+
 A battle-tested skill that closes a long Claude Code session cleanly: it produces a structured **handoff doc** + a **paste-ready next-session prompt**, with live-verify, memory hygiene, a self-lint pass, and a mechanical **state-rot guard**. Works in **any git project** — every project-specific step degrades gracefully ("use if present, skip if absent"), so it's useful in a bare single-stream repo and scales up to a multi-stream one.
 
 It's a portable, project-agnostic distillation of a closure protocol refined over many real sessions — each guardrail (see the bottom of `SKILL.md`) traces to a real failure.
